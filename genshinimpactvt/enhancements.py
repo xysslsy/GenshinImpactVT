@@ -5,19 +5,22 @@ import sys
 from urllib.parse import urlsplit
 from ctypes import wintypes
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QColorDialog, QComboBox, QLabel, QPushButton, QSlider, QSpinBox
 
 from .browser import user32
-from .compass import Compass
+from .compass import Compass, HIGHLIGHT_STYLES
 from .desktop_subtitle import DesktopSubtitle
+from .hover_blur import HoverBlur
 from .mouse_buttons import SideButtons
+from .window_aspect import RATIOS, SMART, WindowAspect
 from .raw_mouse import RawMouse
 from .settings_ui import SettingsCard, SettingsDisclosure, SettingsSection, setting_note, slider_field, slider_spin_field
 from .shortcuts import Shortcuts
 from .window_controls import WindowControls
 from .window_opacity import WindowOpacity
+from .subtitle_editor import SubtitleEditor
 from .subtitles import SubtitleController
 from .bilibili_subtitles import official_episode_url
 from .uninstaller import HELPER, MARKER
@@ -42,6 +45,20 @@ def make_window_settings(window):
     window.window_opacity.changed.connect(update_opacity)
     window_card.form.addRow('不透明度', slider_field(window.opacity_slider, window.opacity_label))
 
+    window.window_aspect = WindowAspect(window)
+    window.aspect_select = QComboBox()
+    window.aspect_select.addItem('自由调整', 'free')
+    for ratio in RATIOS:
+        window.aspect_select.addItem(ratio, ratio)
+    window.aspect_select.addItem('智能匹配视频（无黑边）', SMART)
+    window.aspect_select.setCurrentIndex(window.aspect_select.findData(window.window_aspect.mode))
+    window.aspect_select.currentIndexChanged.connect(
+        lambda: window.window_aspect.set_mode(window.aspect_select.currentData()))
+    window_card.form.addRow('软件窗口比例', window.aspect_select)
+    window.blur_button = QPushButton('开启虚化穿透')
+    window.blur_button.clicked.connect(lambda: window.media_action('hover_blur'))
+    window_card.form.addRow('虚化穿透', window.blur_button)
+
     compass = window.compass = Compass()
     color = QColor(window.settings.value('compass/color', compass.color.name()))
     if color.isValid():
@@ -51,11 +68,26 @@ def make_window_settings(window):
     window.compass_toggle.setChecked(window.settings.value('compass/enabled', True, type=bool))
     window.compass_toggle.toggled.connect(window.set_compass)
     float_card.form.addRow(window.compass_toggle)
-    float_card.form.addRow(setting_note('默认在屏幕左上角，拖动方位文字可移动。'))
+    float_card.form.addRow(setting_note('拖动方位文字可移动。按住文字并滚动鼠标滚轮可缩放。'))
 
     color_button = QPushButton('选择颜色')
     color_button.clicked.connect(window.choose_compass_color)
     float_card.form.addRow('高亮颜色', color_button)
+
+    window.highlight_style = QComboBox()
+    for value, label in HIGHLIGHT_STYLES:
+        window.highlight_style.addItem(label, value)
+    style = window.settings.value('compass/highlight_style', 'rim')
+    window.highlight_style.setCurrentIndex(max(0, window.highlight_style.findData(style)))
+    compass.set_highlight_style(window.highlight_style.currentData())
+
+    def update_highlight_style():
+        style = window.highlight_style.currentData()
+        compass.set_highlight_style(style)
+        window.settings.setValue('compass/highlight_style', style)
+
+    window.highlight_style.currentIndexChanged.connect(update_highlight_style)
+    float_card.form.addRow('地图高亮样式', window.highlight_style)
 
     window.glow_strength = QSlider(Qt.Orientation.Horizontal)
     window.glow_strength.setRange(15, 100)
@@ -78,6 +110,7 @@ def make_window_settings(window):
     compass.set_extent(window.glow_size.value())
     window.glow_size.valueChanged.connect(compass.set_extent)
     window.glow_size.valueChanged.connect(lambda size: window.settings.setValue('compass/glow_size', size))
+    compass.extent_adjusted.connect(window.glow_size.setValue)
     float_card.form.addRow('浮窗大小', slider_spin_field(window.glow_size, '浮窗大小'))
 
     window.glow_duration = QSpinBox()
@@ -90,7 +123,7 @@ def make_window_settings(window):
     float_card.form.addRow('提示时长', window.glow_duration)
 
     advanced = SettingsCard('')
-    glow = QCheckBox('显示柔光刻线和方向箭头')
+    glow = QCheckBox('显示地图高亮图形')
     glow.setChecked(window.settings.value('compass/glow_enabled', True, type=bool))
     compass.set_glow_enabled(glow.isChecked())
     glow.toggled.connect(compass.set_glow_enabled)
@@ -187,6 +220,10 @@ def install(cls):
         self.subtitles.caption_changed.connect(self.desktop_subtitle.set_caption)
         self.subtitles.enabled_changed.connect(self.desktop_subtitle.set_recognition_enabled)
         self.desktop_subtitle.set_recognition_enabled(self.subtitles.enabled)
+        saved_position = self.settings.value('subtitles/desktop_position')
+        if isinstance(saved_position, QPointF) and 0 <= saved_position.x() <= 1 and 0 <= saved_position.y() <= 1:
+            self.desktop_subtitle.anchor = saved_position
+
         footer = self.subtitles.page.show_footer
         footer.setChecked(self.settings.value('subtitles/show_footer', True, type=bool))
         self.subtitle_overlay.set_visible(footer.isChecked())
@@ -209,6 +246,34 @@ def install(cls):
         desktop.toggled.connect(desktop_size_field.setEnabled)
         desktop_size.valueChanged.connect(self.desktop_subtitle.set_font_size)
         desktop_size.valueChanged.connect(lambda size: self.settings.setValue('subtitles/desktop_font_size', size))
+        page = self.subtitles.page
+        self.subtitle_editor = SubtitleEditor(self)
+        page.edit_screen_caption.clicked.connect(lambda: self.subtitle_editor.start('desktop'))
+        page.edit_video_caption.clicked.connect(lambda: self.subtitle_editor.start('video'))
+
+        def apply_caption_color(color):
+            self.desktop_subtitle.set_color(color)
+            self.subtitle_overlay.set_color(color)
+            page.caption_color.setText(color.name())
+
+        color = QColor(self.settings.value('subtitles/color', '#f6f8fa'))
+        apply_caption_color(color if color.isValid() else QColor('#f6f8fa'))
+
+        def choose_caption_color():
+            color = QColorDialog.getColor(self.desktop_subtitle.color, self, '字幕文字颜色')
+            if color.isValid():
+                apply_caption_color(color)
+                self.settings.setValue('subtitles/color', color.name())
+
+        def reset_caption_layout():
+            self.subtitle_editor.finish()
+            self.settings.remove('subtitles/desktop_position')
+            self.desktop_subtitle.reset_position()
+            desktop_size.setValue(DesktopSubtitle.DEFAULT_FONT_SIZE)
+            self.subtitle_overlay.reset_layout()
+
+        page.caption_color.clicked.connect(choose_caption_color)
+        page.reset_caption_layout.clicked.connect(reset_caption_layout)
         self.subtitles.enabled_changed.connect(lambda enabled: self.compass_toggle.setChecked(True) if enabled else None)
         self.settings_view.add_section('subtitles', '字幕设置', self.subtitles.page)
         self.settings_view.add_section('shortcuts', '快捷键', make_shortcut_settings(self))
@@ -228,9 +293,11 @@ def install(cls):
             self._fullscreen_core.ContainsFullScreenElementChanged += self._fullscreen_handler
         self.browser.ready.connect(browser_ready)
         self.window_controls = WindowControls(self)
+        self.hover_blur = HoverBlur(self)
         if self.settings.value('window/compact', False, type=bool):
             self.toggle_immersive()
         self.show_at_startup()
+        self.window_aspect.fit_window()
         self.desktop_subtitle.follow_player_screen()
         self.compass.place_at_startup(self.settings.value('compass/position'), self.screen())
         self.compass.setVisible(self.compass_toggle.isChecked())
@@ -274,6 +341,7 @@ def install(cls):
     def enter_mini_player(self):
         if not self.immersive: self.toggle_immersive()
         self.showNormal(); self.resize(480, 300)
+        self.window_aspect.fit_window()
         available = self.screen().availableGeometry()
         self.move(available.left()+16, available.bottom()-self.frameGeometry().height()-16)
 
@@ -319,6 +387,7 @@ def install(cls):
             self.compass.color = color; self.compass.update(); self.settings.setValue('compass/color', color.name())
 
     def media_action(self, action):
+        if action == 'hover_blur': self.hover_blur.toggle(); return
         if action=='opacity_down':self.window_opacity.step(-10);return
         if action=='opacity_up':self.window_opacity.step(10);return
         if action=='opacity_reset':self.window_opacity.set_percent(100);return
@@ -326,14 +395,16 @@ def install(cls):
         if action == 'restore': self.restore_normal(); return
         if action == 'compass':
             self.compass_toggle.setChecked(not self.compass_toggle.isChecked()); return
-        if action == 'immersive': self.toggle_immersive(); return
+        if action == 'immersive':
+            self.toggle_immersive()
+            self.window_aspect.fit_window()
+            return
         if action == 'visible':
             if self.isVisible() and not self.isMinimized(): self.hide()
             else: self.restore_main()
             return
         if action == 'maximize':
-            if self.isMaximized(): self.showNormal()
-            else: self.showMaximized()
+            self.window_aspect.toggle_maximized()
             return
         if not on_bilibili(self): self.status.setText('视频快捷键仅支持哔哩哔哩页面'); return
         if action in ('previous','next'):
@@ -363,6 +434,8 @@ def install(cls):
 
     def native(self, event_type, message):
         msg = wintypes.MSG.from_address(int(message))
+        if hasattr(self, 'window_aspect') and self.window_aspect.handle_native(msg):
+            return True, 1
         if msg.message == 0x00ff and hasattr(self, 'raw_mouse'):
             self.raw_mouse.handle_input(msg.lParam)
         if msg.message == 0x0312 and hasattr(self, 'system_episode_keys'):
@@ -373,6 +446,9 @@ def install(cls):
 
     def close(self, event):
         self.settings.setValue('window/compact', self.immersive)
+        self.hover_blur.set_enabled(False)
+        self.subtitle_editor.finish()
+        self.subtitle_editor.close()
         self.subtitles.close()
         self.desktop_subtitle.clear()
         self.desktop_subtitle.close()

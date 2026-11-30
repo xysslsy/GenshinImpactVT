@@ -1,6 +1,6 @@
 # 发行文件
 
-当前发行版为 **v3.0**，本地同时保留 v2.0.2。
+当前发行版为 **v3.0.1**，本地同时保留 v3.0 和 v2.0.2。
 
 | 版本 | 本地是否保留 | 下载 | SHA-256 |
 | --- | --- | --- | --- |
@@ -18,9 +18,8 @@
 | v2.0.1 | cloud only | [GitHub](https://github.com/xysslsy/GenshinImpactVT/releases/download/v2.0.1/GenshinImpactVT-v2.0.1-windows-x64.zip) | `1a866d5d1cfcb083890e57974bba52142233ac146f68730cb707fd9190e7c031` |
 | v2.0.2 | yes | [GitHub](https://github.com/xysslsy/GenshinImpactVT/releases/download/v2.0.2/GenshinImpactVT-v2.0.2-windows-x64.zip) | `b232c65a6ec2d7cdd425631736f648387aeee000ade58726057c7dad8f0371bd` |
 | v3.0 | yes | [GitHub](https://github.com/xysslsy/GenshinImpactVT/releases/download/v3.0/GenshinImpactVT-v3.0-windows-x64.zip) | `df67374e12e48923ea11d06f5f5da9f34435a4a4be879b808615a6a156c3ebae` |
+| v3.0.1 | yes | [GitHub](https://github.com/xysslsy/GenshinImpactVT/releases/download/v3.0.1/GenshinImpactVT-v3.0.1-windows-x64.zip) | `c2cea66fd8bb4014235002c7fbf5cb6de0f2c7cdbc0cf0ce48c5ae4e3341daff` |
 
-当前程序位于 `releases/v3.0/GenshinImpactVT/GenshinImpactVT.exe`。
+当前程序位于 `releases/v3.0.1/GenshinImpactVT/GenshinImpactVT.exe`。
 
-桌面入口为 **GenshinImpactVT v3.0**。
-
-可使用设置页的“卸载此版本”或 `releases/v3.0/GenshinImpactVT/Uninstall.exe` 卸载当前版本。卸载清单和助手从 v1.2 起提供。
+可使用设置页的“卸载此版本”或 `releases/v3.0.1/GenshinImpactVT/Uninstall.exe` 卸载当前版本。卸载清单和助手从 v1.2 起提供。

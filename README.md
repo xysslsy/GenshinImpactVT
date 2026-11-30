@@ -1,12 +1,12 @@
 # GenshinImpactVT
 
-当前版本 **v3.0**（内部版本 3.0.0），Windows 攻略视频桌面工作台。使用 Python 3.12、PySide6、pythonnet、WinForms WebView2 和 WebView2 Evergreen Runtime。
+当前版本 **v3.0.1**，Windows 攻略视频桌面工作台。使用 Python 3.12、PySide6、pythonnet、WinForms WebView2 和 WebView2 Evergreen Runtime。
 
 ## 下载和启动
 
-从 [v3.0 发布页](https://github.com/xysslsy/GenshinImpactVT/releases/tag/v3.0) 下载，或[直接下载 Windows x64 ZIP](https://github.com/xysslsy/GenshinImpactVT/releases/download/v3.0/GenshinImpactVT-v3.0-windows-x64.zip)。全部解压后，双击 `GenshinImpactVT/GenshinImpactVT.exe`，确认 Windows 管理员权限。不要单独移动 EXE，保留 `_internal`。
+从 [v3.0.1 发布页](https://github.com/xysslsy/GenshinImpactVT/releases/tag/v3.0.1) 下载，或[直接下载 Windows x64 ZIP](https://github.com/xysslsy/GenshinImpactVT/releases/download/v3.0.1/GenshinImpactVT-v3.0.1-windows-x64.zip)。全部解压后，双击 `GenshinImpactVT/GenshinImpactVT.exe`，确认 Windows 管理员权限。不要单独移动 EXE，保留 `_internal`。
 
-本机当前入口为桌面 **GenshinImpactVT v3.0**，程序在 `D:\AINixiang\GenshinImpactVT\releases\v3.0\GenshinImpactVT\GenshinImpactVT.exe`。更新前先完全退出旧版。[文件位置](LOCATIONS.md) · [发行记录](RELEASES.md) · [测试记录](TESTING.md)。
+本机便携程序在 `D:\AINixiang\GenshinImpactVT\releases\v3.0.1\GenshinImpactVT\GenshinImpactVT.exe`。更新前先完全退出旧版。[文件位置](LOCATIONS.md) · [发行记录](RELEASES.md) · [测试记录](TESTING.md)。
 
 需要 Windows 10/11 x64、.NET Framework 4.8，以及 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)。普通用户无须安装 Python。
 
@@ -16,6 +16,12 @@
 2. 点 **小窗观看**，缩成左下角窗口；开启 **窗口置顶**。游戏使用窗口化或无边框窗口。
 3. **F9** 唤出或隐藏控制条。控制条的关闭按钮只隐藏它；**F11** 恢复完整界面。
 4. **F2** 更透明、**F3** 更不透明、**F4** 恢复完全不透明。每次调整 10%，范围 20%～100%，视频画面也一起透明。设置页有滑块，系统托盘菜单也有恢复不透明入口。
+
+### 小窗与穿透
+
+- 在 **设置 → 窗口与浮窗 → 软件窗口比例** 选择 **4:3** 或 **16:9**。主窗口立即套用比例，普通界面、小窗和拖动边框时都保持该比例。选 **自由调整** 可解除限制。网页播放器沿用自己的画面显示设置。
+- 选择 **智能匹配视频（无黑边）** 时，窗口跟随当前视频的原始宽高比。小窗会铺满播放器，在 B 站完整视频页会自动切换到网页全屏。视频画面自带的黑边会随画面显示。
+- 按 **F10** 切换虚化与鼠标穿透，或使用 **窗口与浮窗** 页的按钮。鼠标移入主窗口时，网页画面会虚化且主窗口变得更透明，鼠标可以操作下方的窗口。再次按快捷键或从托盘退出该模式即可恢复操作。
 
 ## 首次使用
 
@@ -33,7 +39,9 @@ v2.0.2 修复了一个更隐蔽的串字幕来源：旧播放器接口可能返�
 
 在 **设置 → 字幕设置** 勾选 **在视频内显示字幕**，文字会叠在视频底部。方向浮窗默认在屏幕左上角，可拖到游戏小地图附近。外缘三段柔光刻线与靠近中心的双箭头指向同一方位，激活文字会显示为高亮色的浅色版本。默认保持 5 秒，可在 **设置 → 窗口与浮窗** 调整时长、颜色、强度和大小。
 
-同一页的 **在屏幕底部显示字幕** 可将字幕居中显示在播放器所在的屏幕底部，白字带细描边，背景透明。鼠标可以穿过字幕区域。**屏幕字幕大小** 和 **浮窗大小** 都可以拖动滑杆或输入数值。视频内字幕和屏幕字幕可分别开关。
+同一页可独立开启屏幕字幕，默认在播放器所在屏幕的底部居中显示。**屏幕字幕大小** 和 **浮窗大小** 都可以拖动滑杆或输入数值。视频内字幕和屏幕字幕可分别开关。
+
+在 **字幕设置** 点 **编辑屏幕字幕** 或 **编辑视频内字幕**，拖动预览调整位置，按住时滚动滚轮调整字号，再点 **完成** 保存。编辑视频内字幕会自动返回浏览器页。保存后的字幕可供鼠标穿透，两类字幕共用可选的文字颜色。按住方向文字并滚动可缩放浮窗，**地图高亮样式**可切换柔光刻线、月弧、光束和指针。
 
 播放时约每 100 ms 查询状态，方向按字幕句子 ID 触发；短句跨过一次查询也会补捉，连续相同方向可再次点亮。支持“正北、东北角、北偏东”等表达。同一句内多个顺序方向按文字比例近似推进，仍受平台字幕时间及文字准确性影响。
 
@@ -49,7 +57,8 @@ v2.0.2 修复了一个更隐蔽的串字幕来源：旧播放器接口可能返�
 | 显示 / 隐藏控制条 | F9 |
 | 切换极简模式 | 0 |
 | 显示 / 隐藏主窗口 | 9 |
-| 最大化 / 还原 | F10 |
+| 最大化 / 还原 | Ctrl+F10 |
+| 虚化与鼠标穿透 | F10 |
 | 恢复正常界面 | F11 |
 | 显示 / 隐藏方向浮窗 | F8 |
 | 更透明 / 更不透明 / 完全不透明 | F2 / F3 / F4 |
@@ -81,7 +90,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -B tests/v2_opacity_smoke.py
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath .build/dist --workpath .build/work packaging/GenshinImpactVT-light.spec
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath .build/uninstall-dist --workpath .build/uninstall-work packaging/GenshinImpactVT-uninstall.spec
-.\.venv\Scripts\python.exe packaging/prepare_portable.py --dist .build/dist/GenshinImpactVT --helper .build/uninstall-dist/Uninstall.exe --output releases/v3.0
+.\.venv\Scripts\python.exe packaging/prepare_portable.py --dist .build/dist/GenshinImpactVT --helper .build/uninstall-dist/Uninstall.exe --output releases/v3.0.1
 ```
 
 完整便携包组装不覆盖已有版本。测试的合成场景、真实 B站、源码运行与发行 EXE 静态检查分别记录，详见 [TESTING.md](TESTING.md)。[架构与资源边界](LIGHTWEIGHT.md) · [Git 工作流](GIT_WORKFLOW.md) · [版本变更](CHANGELOG.md)。

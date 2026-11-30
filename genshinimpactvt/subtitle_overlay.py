@@ -2,6 +2,7 @@
 import json
 
 from PySide6.QtCore import QObject
+from PySide6.QtGui import QColor
 
 
 # Runs in the current document. Keep rendering in the browser compositor rather
@@ -9,6 +10,7 @@ from PySide6.QtCore import QObject
 OVERLAY_SCRIPT = r"""
 (() => {
   const text = __CAPTION_JSON__;
+  const appearance = __APPEARANCE_JSON__;
   const key = '__genshinimpactvtCaptionOverlay';
   let state = window[key];
   if (!state) {
@@ -19,7 +21,8 @@ OVERLAY_SCRIPT = r"""
     const style = document.createElement('style');
     style.textContent = `
       :host {all:initial;pointer-events:none!important;background:transparent!important;}
-      .caption {position:absolute;left:5%;right:5%;bottom:9%;margin:0;
+      .caption {position:absolute;margin:0;width:max-content;max-width:90%;
+        transform:translateX(-50%);
         text-align:center;color:white;background:transparent;white-space:pre-line;
         overflow-wrap:anywhere;font-family:"Microsoft YaHei UI",sans-serif;
         font-weight:600;line-height:1.4;text-shadow:0 1px 3px #000,1px 0 2px #000,
@@ -30,10 +33,27 @@ OVERLAY_SCRIPT = r"""
     label.className = 'caption';
     root.append(style, label);
     const cueStyle = document.createElement('style');
-    cueStyle.textContent = 'video::cue(.givt-overlay){background:transparent;color:white;text-shadow:0 1px 3px black;}';
     document.documentElement.appendChild(cueStyle);
-    state = {host, label, text:'', video:null, frame:0, track:null, tracks:new WeakMap()};
+    state = {host, label, text:'', video:null, frame:0, track:null,
+      tracks:new WeakMap(), appearance};
     window[key] = state;
+    const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+    const fontSize = () => state.appearance.size || Math.max(14, Math.min(28, state.video.clientWidth / 32));
+    state.layout = () => {
+      const a = state.appearance;
+      label.style.color = a.color;
+      label.style.fontSize = fontSize() + 'px';
+      const w = host.clientWidth, h = host.clientHeight;
+      const half = label.offsetWidth / 2;
+      label.style.left = clamp(w * (a.x ?? .5), half, w - half) + 'px';
+      label.style.bottom = h - clamp(h * (a.y ?? .91), label.offsetHeight, h) + 'px';
+    };
+    state.styleCue = () => {
+      const {color, size} = state.appearance;
+      const css = `video::cue(.givt-overlay){background:transparent;color:${color};
+        text-shadow:0 1px 3px black;${size ? 'font-size:'+size+'px;' : ''}}`;
+      if (cueStyle.textContent !== css) cueStyle.textContent = css;
+    };
     state.hideTrack = () => {
       if (state.track) {
         // Disabled tracks may expose cues as null; clear while hidden first.
@@ -69,9 +89,17 @@ OVERLAY_SCRIPT = r"""
         window.__genshinimpactvtCaptionTrack = state.track;
         state.track.mode = 'hidden';
         const safeText = '<c.givt-overlay>'+state.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</c>';
-        if (!state.track.cues.length || state.track.cues[0].text !== safeText) {
+        const {x, y} = state.appearance;
+        const line = y === null ? -3 : clamp(y * 100, 5, 97);
+        const position = clamp((x ?? .5) * 100, 5, 95);
+        const previous = state.track.cues[0];
+        if (!previous || previous.text !== safeText || previous.line !== line || previous.position !== position) {
           state.hideTrack();
-          const cue = new VTTCue(0, 1e10, safeText);cue.line = -3;
+          const cue = new VTTCue(0, 1e10, safeText);
+          cue.snapToLines = y === null;
+          cue.line = line;
+          cue.position = position;
+          cue.size = 2 * Math.min(position, 100 - position);
           state.track.addCue(cue);
         }
         state.track.mode = 'showing';return;
@@ -86,7 +114,7 @@ OVERLAY_SCRIPT = r"""
       host.style.cssText = `all:initial;display:block;position:fixed;left:${left}px;top:${top}px;
         width:${width}px;height:${height}px;z-index:2147483647;pointer-events:none;
         background:transparent;border:0;margin:0;padding:0;overflow:hidden;`;
-      state.label.style.fontSize = Math.max(14,Math.min(28,r.width/32))+'px';
+      state.layout();
     };
     state.schedule = () => {
       if (state.text && !state.frame) state.frame = requestAnimationFrame(state.place);
@@ -97,8 +125,11 @@ OVERLAY_SCRIPT = r"""
     document.addEventListener('fullscreenchange',state.schedule);
     // All listeners/observers are document-scoped and disappear on navigation.
   }
-  state.text = text;state.label.textContent = text;
-  if (!text) {
+  state.appearance = appearance;
+  state.styleCue();
+  state.text = text;
+  state.label.textContent = state.text;
+  if (!state.text) {
     if (state.frame) cancelAnimationFrame(state.frame);
     state.frame = 0;state.resize.disconnect();
     if (state.video) state.video.removeEventListener('loadedmetadata',state.schedule);
@@ -111,7 +142,7 @@ OVERLAY_SCRIPT = r"""
 
 
 class SubtitleOverlay(QObject):
-    def __init__(self, browser, parent=None):
+    def __init__(self, browser, parent=None, *, settings=None):
         super().__init__(parent)
         self.browser = browser
         self.enabled = False
@@ -119,7 +150,50 @@ class SubtitleOverlay(QObject):
         self.current = ''
         self.source = ''
         self.last_error = ''
+        self.settings = settings
+        self.color = '#f6f8fa'
+        self.editing = False
+        self.layout = {'x': None, 'y': None, 'size': 0}
         browser.loading.connect(self.clear)
+        if settings is not None:
+            try:
+                saved_layout = json.loads(settings.value('subtitles/video_layout', ''))
+            except (TypeError, ValueError):
+                saved_layout = None
+            self.read_layout(saved_layout)
+
+    def read_layout(self, data):
+        try:
+            x, y, size = data['x'], data['y'], data['size']
+        except (TypeError, KeyError):
+            return False
+        for value in (x, y):
+            if value is not None and (type(value) not in (int, float) or not 0 <= value <= 1):
+                return False
+        if type(size) is not int or (size != 0 and not 12 <= size <= 64):
+            return False
+        self.layout = {'x': x, 'y': y, 'size': size}
+        return True
+
+    def save_layout(self, anchor, size):
+        layout = {'x': anchor.x() if anchor is not None else None,
+                  'y': anchor.y() if anchor is not None else None, 'size': size}
+        if self.settings is not None and self.read_layout(layout):
+            self.settings.setValue('subtitles/video_layout', json.dumps(self.layout))
+
+    def set_editing(self, editing):
+        self.editing = editing
+        self.render()
+
+    def set_color(self, color):
+        self.color = QColor(color).name()
+        self.render()
+
+    def reset_layout(self):
+        self.layout = {'x': None, 'y': None, 'size': 0}
+        if self.settings is not None:
+            self.settings.remove('subtitles/video_layout')
+        self.render()
 
     def clear(self):
         self.set_caption('', '')
@@ -139,8 +213,10 @@ class SubtitleOverlay(QObject):
         self.render()
 
     def render(self):
-        text = self.current if self.enabled and self.visible else ''
-        script = OVERLAY_SCRIPT.replace('__CAPTION_JSON__', json.dumps(text, ensure_ascii=True))
+        text = self.current if self.enabled and self.visible and not self.editing else ''
+        appearance = dict(self.layout, color=self.color)
+        script = OVERLAY_SCRIPT.replace('__APPEARANCE_JSON__', json.dumps(appearance))
+        script = script.replace('__CAPTION_JSON__', json.dumps(text, ensure_ascii=True))
         try:
             self.browser.execute_script(script)
             self.last_error = ''

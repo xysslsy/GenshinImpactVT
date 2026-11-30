@@ -19,6 +19,8 @@ class WindowControls(QObject):
         self.menu.addAction('显示主窗口', main.restore_main)
         self.restore_action = self.menu.addAction('恢复正常界面', main.restore_normal)
         self.menu.addAction('恢复完全不透明',lambda:main.media_action('opacity_reset'))
+        self.exit_hover_blur = self.menu.addAction('退出虚化与鼠标穿透', self.restore_input)
+        self.exit_hover_blur.setEnabled(False)
         self.menu.addSeparator(); self.menu.addAction('退出软件', main.close)
         icon = QApplication.windowIcon()
         if icon.isNull(): icon = QIcon(str(Path(__file__).resolve().parents[1]/'assets/app.ico'))
@@ -36,6 +38,9 @@ class WindowControls(QObject):
     def activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger: self.toggle()
         elif reason == QSystemTrayIcon.ActivationReason.DoubleClick: self.main.restore_normal()
+
+    def restore_input(self):
+        self.main.hover_blur.set_enabled(False)
 
     def toggle(self):
         bar = self.main.floating

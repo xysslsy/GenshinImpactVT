@@ -1,4 +1,4 @@
-"""Configurable Windows shortcuts; no keystroke recording or input suppression."""
+"""Configurable Windows shortcuts."""
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -16,13 +16,14 @@ ACTIONS = {
     'forward': ('快进 5 秒', '6'), 'previous': ('上一集', '7'),
     'next': ('下一集', '8'), 'controls': ('显示 / 隐藏控制条', 'F9'),
     'immersive': ('切换极简模式', '0'), 'visible': ('显示 / 隐藏主窗口', '9'),
-    'maximize': ('最大化 / 还原', 'F10'), 'restore': ('恢复正常界面', 'F11'),
+    'maximize': ('最大化 / 还原', 'Ctrl+F10'), 'restore': ('恢复正常界面', 'F11'),
     'compass': ('显示 / 隐藏方向浮窗', 'F8'),
     'opacity_down': ('更透明（不透明度降低 10%）', 'F2'),
     'opacity_up': ('更不透明（不透明度提高 10%）', 'F3'),
     'opacity_reset': ('恢复完全不透明', 'F4'),
+    'hover_blur': ('切换虚化与鼠标穿透', 'F10'),
 }
-COMMON_ACTIONS = ('pause', 'back', 'forward', 'compass', 'controls', 'restore')
+COMMON_ACTIONS = ('pause', 'back', 'forward', 'compass', 'controls', 'restore', 'hover_blur')
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class KeyboardHook(QObject):
     def __init__(self, parent):
         super().__init__(parent)
         self.handle = None; self.down = set(); self.bindings = {}; self.allow_injected = False
+        self.consumed = set()
         self.callback = HOOKPROC(self._hook)
 
     def start(self):
@@ -94,6 +96,7 @@ class KeyboardHook(QObject):
     def stop(self):
         if self.handle: user32.UnhookWindowsHookEx(self.handle); self.handle = None
         self.down.clear()
+        self.consumed.clear()
 
     def _hook(self, code, message, pointer):
         if code >= 0 and message in (0x100,0x101,0x104,0x105):
@@ -101,14 +104,23 @@ class KeyboardHook(QObject):
             vk = event.vkCode
             if not any(key == vk for _,key in self.bindings):
                 return user32.CallNextHookEx(self.handle, code, message, pointer)
-            if message in (0x101,0x105): self.down.discard(vk)
+            if message in (0x101,0x105):
+                self.down.discard(vk)
+                if vk in self.consumed:
+                    self.consumed.discard(vk)
+                    return 1
             elif vk not in self.down:
                 self.down.add(vk)
                 if self.allow_injected or not event.flags & 0x10:
                     mod = sum(bit for key,bit in ((0x11,2),(0x12,1),(0x10,4)) if user32.GetAsyncKeyState(key)&0x8000)
                     if any(user32.GetAsyncKeyState(key)&0x8000 for key in (0x5b,0x5c)): mod |= 8
                     action = self.bindings.get((mod,vk))
-                    if action: self.pressed.emit(action)
+                    if action:
+                        self.pressed.emit(action)
+                        if action == 'hover_blur' and mod == 0 and vk == 0x79:
+                            self.consumed.add(vk)
+            if vk in self.consumed:
+                return 1
         return user32.CallNextHookEx(self.handle, code, message, pointer)
 
 
@@ -245,6 +257,7 @@ class ShortcutSettings(QWidget):
 class Shortcuts(QObject):
     def __init__(self, main):
         super().__init__(main); self.main = main; self.settings = main.settings; self.suspended = False
+        self.migrate_blur_hotkey()
         self.values = {key:self.settings.value('shortcuts/'+key,default) for key,(_,default) in ACTIONS.items()}
         # Existing user bindings win over defaults introduced by a later release.
         reserved=set()
@@ -266,6 +279,18 @@ class Shortcuts(QObject):
         self.hook = KeyboardHook(self); self.system = SystemKeys(int(main.winId()))
         self.hook.pressed.connect(self.dispatch,Qt.ConnectionType.QueuedConnection)
         self.page = ShortcutSettings(self)
+
+    def migrate_blur_hotkey(self):
+        # Old versions used F10 to maximize the window and Ctrl+Alt+F9 for blur.
+        if self.settings.value('shortcuts/blur_f10', False, type=bool):
+            return
+        blur = self.settings.value('shortcuts/hover_blur', 'Ctrl+Alt+F9', type=str)
+        if blur in ('Ctrl+Alt+F9', 'F10'):
+            for action in ACTIONS:
+                if action != 'hover_blur' and self.settings.value('shortcuts/'+action, '', type=str) == 'F10':
+                    self.settings.remove('shortcuts/'+action)
+            self.settings.setValue('shortcuts/hover_blur', 'F10')
+        self.settings.setValue('shortcuts/blur_f10', True)
 
     def dispatch(self, action):
         if not self.suspended: self.main.media_action(action)

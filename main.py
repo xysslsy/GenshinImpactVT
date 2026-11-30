@@ -132,7 +132,7 @@ class Main(QMainWindow):
         bottom = QHBoxLayout(); self.status = QLabel('正在启动浏览器…'); self.status.setObjectName('muted'); bottom.addWidget(self.status, 1)
         self.pin = QCheckBox('窗口置顶'); self.pin.toggled.connect(self.set_topmost); bottom.addWidget(self.pin)
         bottom.addWidget(button('悬浮控制', self.toggle_floating)); layout.addLayout(bottom)
-        self.subtitle_overlay = SubtitleOverlay(self.browser, self)
+        self.subtitle_overlay = SubtitleOverlay(self.browser, self, settings=self.settings)
         return page
 
     def make_list(self, kind):
@@ -241,10 +241,12 @@ class Main(QMainWindow):
         else: self.floating.setVisible(not self.floating.isVisible())
 
     def restore_normal(self):
+        self.hover_blur.set_enabled(False)
         self._fullscreen_restore_immersive = None
         if getattr(self, "immersive", False): self.toggle_immersive()
         if self.width() < 900 or self.height() < 560: self.resize(960, 620)
         self.restore_main()
+        self.window_aspect.fit_window()
         try: self.browser.execute_script("if(document.fullscreenElement)document.exitFullscreen()")
         except Exception: pass
     def restore_main(self): self.showNormal(); self.raise_(); self.activateWindow()
