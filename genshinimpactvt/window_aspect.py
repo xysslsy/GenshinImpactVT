@@ -20,6 +20,7 @@ class WindowAspect(QObject):
         self.mode = mode if mode in RATIOS or mode == SMART else 'free'
         self.restore_geometry = None
         self.video_ratio = None
+        self.video_only = False
         self.video_task = None
         self.video_timer = QTimer(self, interval=300)
         self.video_timer.timeout.connect(self.video_tick)
@@ -35,27 +36,37 @@ class WindowAspect(QObject):
         self.mode = mode
         self.restore_geometry = None
         self.main.settings.setValue('window/aspect', mode)
-        if mode == SMART:
-            self.video_changed()
-            self.video_timer.start()
-        elif was_smart:
-            self.video_timer.stop()
-            self.video_task = None
+        if was_smart:
             self.video_ratio = None
-            self.video_script(active=False)
+        if mode == SMART or was_smart:
+            self.update_video_mode()
         self.fit_window()
+
+    def set_video_only(self, enabled):
+        self.video_only = enabled
+        self.update_video_mode()
+
+    def update_video_mode(self):
+        active = self.mode == SMART or self.video_only
+        self.video_task = None
+        self.video_script(active=active)
+        if active:
+            self.video_timer.start()
+        else:
+            self.video_timer.stop()
 
     def ratio(self):
         return self.video_ratio if self.mode == SMART else RATIOS.get(self.mode)
 
     def video_changed(self, *_):
-        if self.mode == SMART:
+        if self.mode == SMART or self.video_only:
             self.video_task = None
             self.video_script(active=True)
 
     def video_script(self, *, active):
         script = VIDEO_ASPECT_SCRIPT.replace('__ACTIVE__', 'true' if active else 'false')
         script = script.replace('__COMPACT__', 'true' if self.main.immersive else 'false')
+        script = script.replace('__VIDEO_ONLY__', 'true' if self.video_only else 'false')
         try:
             task = self.main.browser.execute_script(script)
             self.video_task = task if active else None
@@ -73,7 +84,7 @@ class WindowAspect(QObject):
                 ratio = width / height if width > 0 and height > 0 else None
             except Exception:
                 ratio = None
-            if ratio and 0.25 <= ratio <= 4:
+            if self.mode == SMART and ratio and 0.25 <= ratio <= 4:
                 if self.video_ratio is None or abs(self.video_ratio - ratio) > .005:
                     self.video_ratio = ratio
                     self.fit_window()

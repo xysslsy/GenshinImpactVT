@@ -300,7 +300,14 @@ def install(cls):
         self.window_aspect.fit_window()
         self.desktop_subtitle.follow_player_screen()
         self.compass.place_at_startup(self.settings.value('compass/position'), self.screen())
+        save_compass_position = QTimer(self, singleShot=True)
+        save_compass_position.timeout.connect(self.save_compass_position)
+        self.compass.position_changed.connect(lambda _: save_compass_position.start(150))
         self.compass.setVisible(self.compass_toggle.isChecked())
+
+    def save_compass_position(self):
+        self.settings.setValue('compass/position', self.compass.pos())
+        self.settings.sync()
 
     def sync_fullscreen(self):
         active = bool(self._fullscreen_core.ContainsFullScreenElement)
@@ -308,7 +315,8 @@ def install(cls):
             if self._fullscreen_restore_immersive is None: self._fullscreen_restore_immersive = self.immersive
             if not self.immersive: self.toggle_immersive()
         elif self._fullscreen_restore_immersive is not None:
-            if not self._fullscreen_restore_immersive and self.immersive: self.toggle_immersive()
+            if not self._fullscreen_restore_immersive and self.immersive and not self.hover_blur.active:
+                self.toggle_immersive()
             self._fullscreen_restore_immersive = None
 
     def current_episode_keys(self):
@@ -396,6 +404,8 @@ def install(cls):
         if action == 'compass':
             self.compass_toggle.setChecked(not self.compass_toggle.isChecked()); return
         if action == 'immersive':
+            if self.hover_blur.active:
+                return
             self.toggle_immersive()
             self.window_aspect.fit_window()
             return
@@ -445,8 +455,8 @@ def install(cls):
         return old_native(self, event_type, message)
 
     def close(self, event):
-        self.settings.setValue('window/compact', self.immersive)
         self.hover_blur.set_enabled(False)
+        self.settings.setValue('window/compact', self.immersive)
         self.subtitle_editor.finish()
         self.subtitle_editor.close()
         self.subtitles.close()
@@ -457,7 +467,8 @@ def install(cls):
         self.raw_mouse.stop()
         if self._fullscreen_core is not None:
             self._fullscreen_core.ContainsFullScreenElementChanged -= self._fullscreen_handler
-        self.settings.setValue('compass/position', self.compass.pos()); self.compass.close()
+        self.save_compass_position()
+        self.compass.close()
         old_close(self, event)
 
     cls.__init__ = initialize; cls.closeEvent = close; cls.nativeEvent = native
@@ -466,6 +477,7 @@ def install(cls):
     cls.mouse_observed = mouse_observed; cls.set_injected_enabled = set_injected_enabled
     cls.current_mouse = current_mouse; cls.change_mouse_mode = change_mouse_mode
     cls.sync_fullscreen = sync_fullscreen
+    cls.save_compass_position = save_compass_position
     cls.set_episode_keys = set_episode_keys
     cls.current_episode_keys = current_episode_keys; cls.change_episode_mode = change_episode_mode
     cls.media_action = media_action

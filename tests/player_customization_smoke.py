@@ -346,6 +346,41 @@ def main(profile, *, bilibili=False):
         check('reopening_video_editor_loads_saved_layout', editor.anchor == video_position and editor.font_size() == video_size)
         editor.done.click()
 
+        desktop.set_enabled(True)
+        desktop.set_caption('字幕层级测试', 'test')
+        from genshinimpactvt.desktop_subtitle import user32 as caption_user32
+        main_hwnd, caption_hwnd = int(window.winId()), int(desktop.winId())
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        foreground = user32.GetForegroundWindow()
+        caption_user32.SetWindowPos(main_hwnd, -1, 0, 0, 0, 0, 0x0013)
+
+        def caption_precedes_player():
+            candidate = caption_user32.GetWindow(main_hwnd, 3)
+            while candidate:
+                if candidate == caption_hwnd:
+                    return True
+                candidate = caption_user32.GetWindow(candidate, 3)
+            return False
+
+        yield from until(caption_precedes_player, 'desktop subtitle regains priority')
+        check('native_caption_above_topmost_player_without_focus', user32.GetForegroundWindow() == foreground)
+
+        saved = compass.pos() + QPoint(67, 41)
+        compass.move(saved)
+        yield from until(lambda: settings.value('compass/position') == saved, 'compass position saved before close')
+        from genshinimpactvt.compass import Compass
+        restored = Compass()
+        restored.place_at_startup(settings.value('compass/position'), window.screen())
+        check('new_compass_restores_dragged_position', restored.pos() == saved)
+        area = window.screen().availableGeometry()
+        restored.place_at_startup(area.bottomRight() - QPoint(40, 40), window.screen())
+        check('partially_offscreen_saved_position_is_clamped', area.contains(restored.frameGeometry())
+              and restored.pos() != area.topLeft()+QPoint(12,12))
+        restored.close()
+
+        window.toggle_immersive()
+        window.resize(820, 550)
+        app.processEvents()
         center = window.browser.mapToGlobal(window.browser.rect().center())
         background = subprocess.Popen([sys.executable, '-c', '''
 import sys
@@ -372,7 +407,7 @@ app.exec()
         check('native_browser_receives_input_before_toggle', hit() == main_id)
         yield from js("""(() => {
           const stripes = document.createElement('div');
-          stripes.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;pointer-events:none;' +
+          stripes.style.cssText = 'position:fixed;inset:0 0 auto;height:36px;pointer-events:none;z-index:2147483646;' +
             'background:repeating-linear-gradient(90deg,black 0 4px,white 4px 8px)';
           document.documentElement.appendChild(stripes);
         })()""")
@@ -393,6 +428,17 @@ app.exec()
             check('hover_passes_input_to_another_process', hit() == target)
             check('hover_enables_composited_blur', (yield from js(
                 "!!document.getElementById('genshinimpactvt-hover-blur')")) and window.windowOpacity() < .6)
+            from genshinimpactvt.hover_blur import GWL_STYLE, WINDOW_FRAME
+            check('f10_hides_win32_frame_and_qt_chrome', window.immersive
+                  and not caption_user32.GetWindowLongW(main_id, GWL_STYLE) & WINDOW_FRAME
+                  and window.browser.size() == window.centralWidget().size())
+            check('f10_shows_only_video_content', (yield from js("""(() => {
+                const v=document.querySelector('video'), r=v.getBoundingClientRect();
+                return getComputedStyle(document.body).visibility==='hidden' &&
+                  getComputedStyle(v).visibility==='visible' && Math.abs(r.width-innerWidth)<=1 &&
+                  Math.abs(r.height-innerHeight)<=1;
+            })()""")))
+            check('f10_keeps_desktop_caption_above_player', caption_precedes_player())
             blurred = yield from frame()
             check('blur_changes_composited_pixels', contrast(before) > 220 and contrast(blurred) < 110)
             yield from js("document.querySelector('video').play().catch(()=>{}); true")
@@ -417,6 +463,9 @@ app.exec()
             check('toggle_restores_window_input', not window.hover_blur.active and window.windowOpacity() > .99)
             check('toggle_preserves_hwnds', int(window.winId()) == main_id and window.browser._handle == browser_id)
             check('toggle_removes_web_blur', not (yield from js("!!document.getElementById('genshinimpactvt-hover-blur')")))
+            check('f10_restores_original_chrome', not window.immersive
+                  and bool(caption_user32.GetWindowLongW(main_id, GWL_STYLE) & WINDOW_FRAME)
+                  and (yield from js("getComputedStyle(document.body).visibility")) == 'visible')
 
     def guest_video_editor(page):
         window.aspect_select.setCurrentIndex(window.aspect_select.findData('video'))
@@ -437,7 +486,8 @@ app.exec()
         page.edit_video_caption.click()
         editor = window.subtitle_editor
         yield from until(lambda: editor.video_box is not None and editor.isVisible(), 'Bilibili editor viewport')
-        yield from drag_editor(editor, 45, -60)
+        hwnd = int(editor.winId())
+        yield from drag_through_native_window(hwnd, editor, editor.caption.geometry().center(), 45, -60)
         editor.done.click()
         position = window.subtitle_overlay.layout
         check('native_drag_and_wheel_saved_on_bilibili_guest_page', position['x'] is not None and position['size'] > 0)
@@ -449,6 +499,23 @@ app.exec()
               return state.label.textContent === '合成字幕位置验证' && state.appearance.x !== null &&
                 getComputedStyle(state.label).pointerEvents === 'none';
             })()""")))
+        yield from js("const v=document.querySelector('.bpx-player-container video');v.muted=true;v.play().catch(()=>{});true")
+        press_f10()
+        for _ in range(25):
+            video_only = yield from js("""(() => {
+                const v=document.querySelector('.bpx-player-container video');
+                const r=v.getBoundingClientRect();
+                return getComputedStyle(document.body).visibility==='hidden' &&
+                  getComputedStyle(v).visibility==='visible' && Math.abs(r.width-innerWidth)<=1 &&
+                  Math.abs(r.height-innerHeight)<=1 && !v.paused;
+            })()""")
+            if video_only:
+                break
+            yield
+        check('f10_video_only_on_bilibili', video_only)
+        press_f10()
+        check('f10_restores_bilibili_web_player', window.immersive and (yield from js(
+            "getComputedStyle(document.body).visibility")) == 'visible')
 
     iterator = steps()
     timer = QTimer()

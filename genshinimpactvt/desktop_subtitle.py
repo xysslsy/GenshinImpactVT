@@ -1,7 +1,16 @@
 """A click-through desktop caption."""
-from PySide6.QtCore import QRect, Qt
+from ctypes import wintypes
+
+from PySide6.QtCore import QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
+from .browser import user32
+
+
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetWindow.restype = wintypes.HWND
+user32.IsWindow.argtypes = [wintypes.HWND]
+user32.IsWindow.restype = wintypes.BOOL
 
 
 class DesktopSubtitle(QWidget):
@@ -32,6 +41,38 @@ class DesktopSubtitle(QWidget):
         self.caption_font = QFont('Microsoft YaHei UI')
         self.caption_font.setPixelSize(self.DEFAULT_FONT_SIZE)
         self.caption_font.setWeight(QFont.Weight.DemiBold)
+        self.layer_timer = QTimer(self, interval=180)
+        self.layer_timer.timeout.connect(self.keep_above_player)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.raise_without_focus()
+        self.layer_timer.start()
+
+    def hideEvent(self, event):
+        self.layer_timer.stop()
+        super().hideEvent(event)
+
+    def raise_without_focus(self):
+        hwnd = int(self.winId())
+        if user32.IsWindow(hwnd):
+            # HWND_TOPMOST, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER.
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0213)
+
+    def keep_above_player(self):
+        hwnd = int(self.winId())
+        if not user32.IsWindow(hwnd):
+            return
+        neighbors = (self.owner, getattr(self.owner, 'floating', None), getattr(self.owner, 'compass', None))
+        above = {int(widget.winId()) for widget in neighbors if widget and widget.isVisible()}
+        seen = set()
+        window = user32.GetWindow(hwnd, 3)  # GW_HWNDPREV walks towards the top.
+        while window and window not in seen:
+            if window in above:
+                self.raise_without_focus()
+                return
+            seen.add(window)
+            window = user32.GetWindow(window, 3)
 
     def follow_player_screen(self):
         self.owner.windowHandle().screenChanged.connect(self.reposition)

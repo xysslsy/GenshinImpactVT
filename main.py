@@ -234,6 +234,8 @@ class Main(QMainWindow):
             self.floating.pin.blockSignals(True); self.floating.pin.setChecked(enabled); self.floating.pin.blockSignals(False)
         if user32.SetWindowPos(int(self.winId()), -1 if enabled else -2, 0,0,0,0, 0x0001 | 0x0002 | 0x0010):
             self.settings.setValue('window/topmost', enabled)
+            if hasattr(self, 'desktop_subtitle') and self.desktop_subtitle.isVisible():
+                self.desktop_subtitle.raise_without_focus()
         else:
             self.status.setText('设置窗口置顶失败，请重试。')
     def toggle_floating(self):

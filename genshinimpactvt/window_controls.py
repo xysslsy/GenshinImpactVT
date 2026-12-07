@@ -43,6 +43,8 @@ class WindowControls(QObject):
         self.main.hover_blur.set_enabled(False)
 
     def toggle(self):
+        if self.main.hover_blur.active:
+            return
         bar = self.main.floating
         if bar.isVisible(): bar.hide(); return
         bar.adjustSize()

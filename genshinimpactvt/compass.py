@@ -111,6 +111,7 @@ def direction_highlight(active, width, height, color, pixel_ratio=1.0, style='ri
 
 class Compass(QWidget):
     extent_adjusted = Signal(int)
+    position_changed = Signal(QPoint)
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
@@ -203,10 +204,20 @@ class Compass(QWidget):
     def place_at_startup(self, position, screen):
         if isinstance(position, QPoint):
             saved_frame = QRect(position, self.size())
-            if any(display.availableGeometry().contains(saved_frame) for display in QGuiApplication.screens()):
-                self.move(position)
+            areas = [display.availableGeometry() for display in QGuiApplication.screens()]
+            def overlap(area):
+                visible = area.intersected(saved_frame)
+                return visible.width() * visible.height()
+            area = max(areas, key=overlap, default=screen.availableGeometry())
+            if overlap(area):
+                self.move(max(area.left(), min(position.x(), area.right() + 1 - self.width())),
+                          max(area.top(), min(position.y(), area.bottom() + 1 - self.height())))
                 return
         self.move(screen.availableGeometry().topLeft() + QPoint(12, 12))
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self.position_changed.emit(self.pos())
 
     def hideEvent(self,event):
         self.cancel_gesture()

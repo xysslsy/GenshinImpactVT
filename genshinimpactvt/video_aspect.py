@@ -4,8 +4,10 @@ from .bilibili_subtitles import MEDIA_CONTEXT
 
 VIDEO_ASPECT_SCRIPT = r"""
 (() => {
-  const active = __ACTIVE__, compact = __COMPACT__;
+  const active = __ACTIVE__, compact = __COMPACT__, videoOnly = __VIDEO_ONLY__;
   const key = '__givtVideoAspect';
+  const doc = document.documentElement;
+  if (!doc) return null;
   if (!active && !window[key]) return null;
   const state = window[key] ||= {video:null, entered:null, style:null};
   const restore = () => {
@@ -16,6 +18,8 @@ VIDEO_ASPECT_SCRIPT = r"""
   };
   if (!active || !compact) restore();
   let video = null;
+  // Make replacement media visible for the same selection logic used by subtitles.
+  doc.removeAttribute('data-givt-video-only');
   if (active) {
     const getContext = __MEDIA_CONTEXT__;
     try { video = getContext()?.element ?? null; } catch {}
@@ -36,13 +40,19 @@ VIDEO_ASPECT_SCRIPT = r"""
       video[data-givt-fill-viewport] { position:fixed!important; inset:0!important;
         width:100vw!important; height:100vh!important; max-width:none!important;
         max-height:none!important; margin:0!important; z-index:2147483646!important; }
+      html[data-givt-video-only] { overflow:hidden!important; background:#000!important; }
+      html[data-givt-video-only] body,
+      html[data-givt-video-only] body * { visibility:hidden!important; }
+      html[data-givt-video-only] video[data-givt-fill],
+      html[data-givt-video-only] #genshinimpactvt-caption-overlay,
+      html[data-givt-video-only] #genshinimpactvt-hover-blur { visibility:visible!important; }
     `;
     document.documentElement.appendChild(state.style);
   }
   if (!video.hasAttribute('data-givt-fill')) video.setAttribute('data-givt-fill', '');
   const bili = /(^|\.)bilibili\.com$/.test(location.hostname);
   const fullscreen = document.fullscreenElement;
-  video.toggleAttribute('data-givt-fill-viewport', compact && !bili && !fullscreen);
+  video.toggleAttribute('data-givt-fill-viewport', (videoOnly || (compact && !bili)) && !fullscreen);
   if (compact && bili && !fullscreen) {
     const player = video.closest('.bpx-player-container');
     const button = player?.querySelector('.bpx-player-ctrl-web');
@@ -51,6 +61,7 @@ VIDEO_ASPECT_SCRIPT = r"""
       state.entered = player;
     }
   }
+  doc.toggleAttribute('data-givt-video-only', videoOnly);
   return [video.videoWidth, video.videoHeight];
 })();
 """.replace('__MEDIA_CONTEXT__', MEDIA_CONTEXT)
